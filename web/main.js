@@ -466,21 +466,39 @@ window.addEventListener('keydown', (e) => {
 let shieldAngle = 0;
 let lastResults = { landmarks: [] }; // Store results globally so they don't wipe out on frames where video isn't ready
 
+const HAND_RESULT_TTL_MS = 250;
+let lastResultAt = -Infinity;
+
+function currentHandResults(now) {
+    const ready = webcamRunning && !videoRender.paused && !videoRender.ended && videoRender.readyState >= 2;
+    if (!ready) {
+        lastResults = { landmarks: [] };
+        lastResultAt = -Infinity;
+        lastVideoTime = -1;
+        return lastResults;
+    }
+    if (videoRender.currentTime !== lastVideoTime) {
+        lastVideoTime = videoRender.currentTime;
+        try {
+            const newResults = handLandmarker.detectForVideo(videoRender, now);
+            lastResults = newResults && Array.isArray(newResults.landmarks) ? newResults : { landmarks: [] };
+            lastResultAt = now;
+        } catch {
+            lastResults = { landmarks: [] };
+            lastResultAt = -Infinity;
+        }
+    }
+    if (now - lastResultAt >= HAND_RESULT_TTL_MS) lastResults = { landmarks: [] };
+    return lastResults;
+}
+
 function renderLoop() {
     requestAnimationFrame(renderLoop);
 
     shieldAngle -= 0.05; // Spin the mandala
 
-    // Run Hand Tracking
-    if (webcamRunning && videoRender.currentTime !== lastVideoTime) {
-        lastVideoTime = videoRender.currentTime;
-        const newResults = handLandmarker.detectForVideo(videoRender, performance.now());
-        if (newResults) {
-            lastResults = newResults;
-        }
-    }
-
-    let results = lastResults;
+    // Reuse only recent results when the camera has no new frame.
+    let results = currentHandResults(performance.now());
     let debugString = "No Hands Detected";
 
     if (results.landmarks && results.landmarks.length > 0) {
